@@ -1,12 +1,23 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
-// Obra interactiva del museo.
+// Pieza interactiva del museo.
 // En reposo flota y gira despacio. Al pasar el rayo encima se ilumina (hover).
-// Al seleccionarla gira 360 grados, hace un pulso de escala, cambia de color,
+// Al seleccionarla gira 360 grados, hace un pulso de escala, cambia de tono,
 // suena una campana, suelta chispas y su anillo de energia se intensifica.
+// La primera vez que se descubre, muestra su ficha y se registra en el GestorRecorrido.
+// Funciona con piezas de una sola malla o compuestas por varias (por ejemplo la lupa).
 public class ObjetoInteractivo : MonoBehaviour
 {
+    [Header("Ficha")]
+    [SerializeField] private string id = "pieza";
+    [SerializeField] private string nombre = "Pieza";
+    [SerializeField] private GameObject ficha;
+
+    public string Id => id;
+    public string Nombre => nombre;
+
     [Header("Animacion")]
     [SerializeField] private float duracion = 0.9f;
     [SerializeField] private float escalaMaxima = 1.3f;
@@ -15,22 +26,24 @@ public class ObjetoInteractivo : MonoBehaviour
 
     [Header("Apariencia")]
     [SerializeField] private Color colorActivo = new Color(1f, 0.46f, 0.14f);
+    [SerializeField, Range(0f, 1f)] private float mezclaColor = 1f;
 
     [Header("Efectos")]
     [SerializeField] private AudioSource sonido;
     [SerializeField] private ParticleSystem chispas;
     [SerializeField] private Renderer anillo;
 
+    private const string ShaderObra = "Museo/ObraInteractiva";
     private static readonly int IdColor = Shader.PropertyToID("_BaseColor");
     private static readonly int IdGlow = Shader.PropertyToID("_Glow");
     private static readonly int IdFlash = Shader.PropertyToID("_Flash");
     private static readonly int IdIntensidad = Shader.PropertyToID("_Intensidad");
 
+    private readonly List<Material> materiales = new List<Material>();
+    private readonly List<Color> coloresOriginales = new List<Color>();
     private Vector3 escalaOriginal;
     private Vector3 posicionOriginal;
-    private Material material;
     private Material materialAnillo;
-    private Color colorOriginal;
     private float intensidadAnillo = 1f;
     private float resalte, resalteObjetivo, destello, fase;
     private bool encendido, animando;
@@ -39,11 +52,13 @@ public class ObjetoInteractivo : MonoBehaviour
     {
         escalaOriginal = transform.localScale;
         posicionOriginal = transform.localPosition;
-        var render = GetComponent<Renderer>();
-        if (render != null)
+        foreach (var r in GetComponentsInChildren<Renderer>())
         {
-            material = render.material;
-            colorOriginal = material.HasProperty(IdColor) ? material.GetColor(IdColor) : Color.white;
+            // solo los materiales con el shader de obra (se ignoran textos y particulas)
+            if (r.sharedMaterial == null || r.sharedMaterial.shader.name != ShaderObra) continue;
+            var m = r.material;
+            materiales.Add(m);
+            coloresOriginales.Add(m.GetColor(IdColor));
         }
         if (anillo != null)
         {
@@ -51,6 +66,7 @@ public class ObjetoInteractivo : MonoBehaviour
             intensidadAnillo = materialAnillo.GetFloat(IdIntensidad);
         }
         fase = Random.value * 6.28f;
+        if (ficha != null) ficha.SetActive(false);
     }
 
     private void Update()
@@ -61,10 +77,10 @@ public class ObjetoInteractivo : MonoBehaviour
         resalte = Mathf.MoveTowards(resalte, resalteObjetivo, Time.deltaTime * 4f);
         destello = Mathf.MoveTowards(destello, 0f, Time.deltaTime * 2.5f);
 
-        if (material != null)
+        foreach (var m in materiales)
         {
-            material.SetFloat(IdGlow, resalte + (encendido ? 0.5f : 0f));
-            material.SetFloat(IdFlash, destello);
+            m.SetFloat(IdGlow, resalte + (encendido ? 0.5f : 0f));
+            m.SetFloat(IdFlash, destello);
         }
         if (materialAnillo != null)
         {
@@ -80,7 +96,11 @@ public class ObjetoInteractivo : MonoBehaviour
     {
         if (animando) return;
         encendido = !encendido;
-        if (material != null) material.SetColor(IdColor, encendido ? colorActivo : colorOriginal);
+        for (int i = 0; i < materiales.Count; i++)
+        {
+            var objetivo = Color.Lerp(coloresOriginales[i], colorActivo, mezclaColor);
+            materiales[i].SetColor(IdColor, encendido ? objetivo : coloresOriginales[i]);
+        }
         destello = 0.8f;
         if (sonido != null)
         {
@@ -88,7 +108,21 @@ public class ObjetoInteractivo : MonoBehaviour
             sonido.Play();
         }
         if (chispas != null) chispas.Play();
+        if (ficha != null) ficha.SetActive(true);
+        if (GestorRecorrido.Instancia != null) GestorRecorrido.Instancia.Registrar(this);
         StartCoroutine(Animar());
+    }
+
+    // Regresa la pieza a su estado inicial (la usa el boton de reinicio)
+    public void Reiniciar()
+    {
+        StopAllCoroutines();
+        animando = false;
+        encendido = false;
+        destello = 0f;
+        transform.localScale = escalaOriginal;
+        for (int i = 0; i < materiales.Count; i++) materiales[i].SetColor(IdColor, coloresOriginales[i]);
+        if (ficha != null) ficha.SetActive(false);
     }
 
     private IEnumerator Animar()

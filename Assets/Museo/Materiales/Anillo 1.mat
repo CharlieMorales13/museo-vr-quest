@@ -28,6 +28,6 @@ Material:
     - _Intensidad: 1.2
     - _Segmentos: 16
     m_Colors:
-    - _Color: {r: 1, g: 0.6, b: 0.2, a: 1}
+    - _Color: {r: 1, g: 0.7, b: 0.3, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
